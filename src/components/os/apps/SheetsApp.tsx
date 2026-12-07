@@ -18,6 +18,7 @@ import { VFSMap, writeVFSFile } from "@/lib/os/vfs";
 interface SheetsAppProps {
   vfs: VFSMap;
   setVfs: React.Dispatch<React.SetStateAction<VFSMap>>;
+  initialPath?: string;
 }
 
 interface CellData {
@@ -154,10 +155,16 @@ function evaluateCell(
   }
 }
 
-export function SheetsApp({ vfs, setVfs }: SheetsAppProps) {
-  const [sheetName, setSheetName] = useState("budget.csv");
+export function SheetsApp({ vfs, setVfs, initialPath }: SheetsAppProps) {
+  const initialFile =
+    initialPath && initialPath.startsWith("/home/user/Documents/")
+      ? initialPath.replace("/home/user/Documents/", "")
+      : "budget.csv";
+  const [sheetName, setSheetName] = useState(initialFile);
   const [grid, setGrid] = useState<SheetGrid>(() => {
-    const saved = vfs["/home/user/Documents/budget.csv"];
+    const saved =
+      (initialPath ? vfs[initialPath] : undefined) ??
+      vfs["/home/user/Documents/budget.csv"];
     if (saved?.type === "file" && saved.content?.trim()) {
       const parsed: SheetGrid = {};
       saved.content.split("\n").forEach((line, rIdx) => {

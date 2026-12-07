@@ -43,3 +43,7 @@
   background-color: currentColor;
   animation: pulse-cursor 0.9s infinite;
 }
+
+body.sureka-dragging iframe {
+  pointer-events: none !important;
+}

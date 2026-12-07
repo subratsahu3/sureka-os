@@ -159,7 +159,8 @@ export function ChatGPTApp({ embedded = false, initialPrompt }: ChatGPTAppProps)
 
   useEffect(() => {
     if (!hydrated) return;
-    saveThreads(threads);
+    const t = setTimeout(() => saveThreads(threads), 250);
+    return () => clearTimeout(t);
   }, [threads, hydrated]);
 
   useEffect(() => {
@@ -393,6 +394,14 @@ export function ChatGPTApp({ embedded = false, initialPrompt }: ChatGPTAppProps)
     await streamAssistantReply(activeThread.id, nextMessages, activeThread.model);
   };
 
+  const streamReplyRef = useRef<
+    (threadId: string, msgs: ChatMessage[], model: ModelId) => Promise<void>
+  >(async () => {});
+
+  useEffect(() => {
+    streamReplyRef.current = streamAssistantReply;
+  });
+
   // Support launching with an initial prompt from Sureka OS Terminal / Desktop
   useEffect(() => {
     if (
@@ -424,7 +433,7 @@ export function ChatGPTApp({ embedded = false, initialPrompt }: ChatGPTAppProps)
               : t
           )
         );
-        streamAssistantReply(fresh.id, [userMsg], fresh.model);
+        void streamReplyRef.current(fresh.id, [userMsg], fresh.model);
       }, 60);
     }
   }, [hydrated, initialPrompt, activeThread]);

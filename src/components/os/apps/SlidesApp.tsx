@@ -19,6 +19,7 @@ import { VFSMap, writeVFSFile } from "@/lib/os/vfs";
 interface SlidesAppProps {
   vfs: VFSMap;
   setVfs: React.Dispatch<React.SetStateAction<VFSMap>>;
+  initialPath?: string;
 }
 
 type SlideTheme = "emerald" | "kali" | "light" | "sunset";
@@ -71,9 +72,13 @@ const THEME_STYLES: Record<SlideTheme, string> = {
   light: "bg-gradient-to-br from-white via-zinc-50 to-zinc-100 text-zinc-900",
 };
 
-export function SlidesApp({ vfs, setVfs }: SlidesAppProps) {
+export function SlidesApp({ vfs, setVfs, initialPath }: SlidesAppProps) {
+  const deckPath =
+    initialPath && initialPath.endsWith(".sdeck.json")
+      ? initialPath
+      : "/home/user/Documents/deck.sdeck.json";
   const [slides, setSlides] = useState<SlideItem[]>(() => {
-    const saved = vfs["/home/user/Documents/deck.sdeck.json"];
+    const saved = vfs[deckPath];
     if (saved?.type === "file" && saved.content) {
       try {
         const parsed = JSON.parse(saved.content);
@@ -148,7 +153,7 @@ export function SlidesApp({ vfs, setVfs }: SlidesAppProps) {
   const handleSave = () => {
     const res = writeVFSFile(
       vfs,
-      "/home/user/Documents/deck.sdeck.json",
+      deckPath,
       JSON.stringify(slides, null, 2)
     );
     if (!res.error) {

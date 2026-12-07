@@ -119,7 +119,7 @@ export const DEFAULT_FIREWALL_RULES: FirewallRule[] = [
 
 export const DEFAULT_OS_SETTINGS: OSSettings = {
   wallpaperId: "kali-dragon",
-  showBootSplash: true,
+  showBootSplash: false,
   username: "admin",
   hostname: "sureka-box",
   fullName: "Sureka Admin",

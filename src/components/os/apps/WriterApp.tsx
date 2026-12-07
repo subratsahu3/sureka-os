@@ -22,11 +22,12 @@ import { VFSMap, writeVFSFile } from "@/lib/os/vfs";
 interface WriterAppProps {
   vfs: VFSMap;
   setVfs: React.Dispatch<React.SetStateAction<VFSMap>>;
+  initialPath?: string;
 }
 
 const DEFAULT_DOC_HTML = `<h1>Project Proposal — Sureka OS</h1><p>Welcome to <strong>Sureka Writer</strong>, your lightweight rich document editor.</p><h2>Key Objectives</h2><ul><li>Provide fast, offline-ready word processing inside Sureka OS.</li><li>Save formatted documents directly to <code>/home/user/Documents/</code>.</li><li>Export clean HTML or print to PDF anytime.</li></ul><p>Edit this document or create a new one from the toolbar above.</p>`;
 
-export function WriterApp({ vfs, setVfs }: WriterAppProps) {
+export function WriterApp({ vfs, setVfs, initialPath }: WriterAppProps) {
   const savedDocs = useMemo(
     () =>
       Object.entries(vfs)
@@ -35,13 +36,20 @@ export function WriterApp({ vfs, setVfs }: WriterAppProps) {
     [vfs]
   );
 
-  const [docName, setDocName] = useState("proposal.sdoc.html");
+  const initialName =
+    initialPath && initialPath.startsWith("/home/user/Documents/")
+      ? initialPath.replace("/home/user/Documents/", "")
+      : "proposal.sdoc.html";
+
+  const [docName, setDocName] = useState(initialName);
   const [wordCount, setWordCount] = useState(0);
   const [savedFlag, setSavedFlag] = useState(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const loadedDocRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!editorRef.current) return;
+    if (!editorRef.current || loadedDocRef.current === docName) return;
+    loadedDocRef.current = docName;
     const targetPath = `/home/user/Documents/${docName}`;
     const existing = vfs[targetPath];
     const html =

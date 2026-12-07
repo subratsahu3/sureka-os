@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -11,7 +11,6 @@ import {
   FileText,
   FolderOpen,
   Globe,
-  Grid,
   Lock,
   Mail,
   MessageSquare,
@@ -201,6 +200,155 @@ function getAppIcon(appId: BuiltinAppId, className = "h-4 w-4") {
   }
 }
 
+interface WindowAppBodyProps {
+  win: OSWindow;
+  vfs: VFSMap;
+  setVfs: React.Dispatch<React.SetStateAction<VFSMap>>;
+  windows: OSWindow[];
+  settings: OSSettings;
+  setSettings: React.Dispatch<React.SetStateAction<OSSettings>>;
+  auditLogs: AuditLogEntry[];
+  isOnline: boolean;
+  onLogEvent: (category: AuditLogEntry["category"], message: string) => void;
+  onLaunchApp: (
+    appId: BuiltinAppId,
+    props?: OSWindow["props"],
+    customTitle?: string
+  ) => void;
+  onFocusWindow: (id: string) => void;
+  onCloseWindow: (id: string) => void;
+  onLockScreen: () => void;
+  onResetVFS: () => void;
+}
+
+const WindowAppBody = memo(function WindowAppBody({
+  win,
+  vfs,
+  setVfs,
+  windows,
+  settings,
+  setSettings,
+  auditLogs,
+  isOnline,
+  onLogEvent,
+  onLaunchApp,
+  onFocusWindow,
+  onCloseWindow,
+  onLockScreen,
+  onResetVFS,
+}: WindowAppBodyProps) {
+  switch (win.appId) {
+    case "terminal":
+      return (
+        <TerminalApp
+          vfs={vfs}
+          setVfs={setVfs}
+          windows={windows}
+          username={settings.username}
+          hostname={settings.hostname}
+          settings={settings}
+          onLaunchApp={onLaunchApp}
+          onCloseSelf={() => onCloseWindow(win.id)}
+        />
+      );
+    case "files":
+      return (
+        <FileManagerApp vfs={vfs} setVfs={setVfs} onLaunchApp={onLaunchApp} />
+      );
+    case "editor":
+      return (
+        <EditorApp
+          vfs={vfs}
+          setVfs={setVfs}
+          initialPath={win.props?.filePath}
+          onLaunchApp={onLaunchApp}
+        />
+      );
+    case "studio":
+      return (
+        <AppStudioApp vfs={vfs} setVfs={setVfs} onLaunchApp={onLaunchApp} />
+      );
+    case "kali":
+      return <KaliLabApp />;
+    case "browser":
+      return (
+        <BrowserApp isOnline={isOnline} initialUrl={win.props?.initialUrl} />
+      );
+    case "notepad":
+      return (
+        <NotepadApp
+          vfs={vfs}
+          setVfs={setVfs}
+          initialPath={win.props?.filePath}
+          onLaunchApp={onLaunchApp}
+        />
+      );
+    case "sheets":
+      return (
+        <SheetsApp
+          vfs={vfs}
+          setVfs={setVfs}
+          initialPath={win.props?.filePath}
+        />
+      );
+    case "word":
+      return (
+        <WriterApp
+          vfs={vfs}
+          setVfs={setVfs}
+          initialPath={win.props?.filePath}
+        />
+      );
+    case "slides":
+      return (
+        <SlidesApp
+          vfs={vfs}
+          setVfs={setVfs}
+          initialPath={win.props?.filePath}
+        />
+      );
+    case "mail":
+      return <MailApp userEmail={settings.email} isOnline={isOnline} />;
+    case "chatgpt":
+      return (
+        <ChatGPTApp
+          embedded={true}
+          initialPrompt={win.props?.initialPrompt}
+        />
+      );
+    case "monitor":
+      return (
+        <MonitorApp
+          windows={windows}
+          vfs={vfs}
+          settings={settings}
+          onFocusWindow={onFocusWindow}
+          onKillWindow={onCloseWindow}
+        />
+      );
+    case "calculator":
+      return <CalculatorApp />;
+    case "settings":
+      return (
+        <SettingsApp
+          settings={settings}
+          setSettings={setSettings}
+          vfs={vfs}
+          setVfs={setVfs}
+          auditLogs={auditLogs}
+          onLogEvent={onLogEvent}
+          onLockScreen={onLockScreen}
+          onResetVFS={onResetVFS}
+          initialTab={win.props?.initialSettingsTab}
+        />
+      );
+    case "runner":
+      return (
+        <CustomAppRunner vfs={vfs} appPath={win.props?.customAppPath} />
+      );
+  }
+});
+
 export function SurekaOSDesktop() {
   const [vfs, setVfs] = useState<VFSMap>(() => createDefaultVFS());
   const [settings, setSettings] = useState<OSSettings>(DEFAULT_OS_SETTINGS);
@@ -216,52 +364,30 @@ export function SurekaOSDesktop() {
   const [trayOpen, setTrayOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
   const [clockText, setClockText] = useState("");
-  const [nextZ, setNextZ] = useState(20);
+  const nextZRef = useRef(20);
 
-  const [windows, setWindows] = useState<OSWindow[]>([
-    {
-      id: "win_term_init",
-      appId: "terminal",
-      title: "Terminal — /bin/lsh",
-      x: 120,
-      y: 56,
-      width: 580,
-      height: 430,
-      zIndex: 12,
-      minimized: false,
-      maximized: false,
+  // Clean desktop ready immediately on demo open (no startup popups)
+  const [windows, setWindows] = useState<OSWindow[]>([]);
+
+  const logEvent = useCallback(
+    (category: AuditLogEntry["category"], message: string) => {
+      const entry: AuditLogEntry = {
+        id: `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        time: new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+        category,
+        message,
+      };
+      setAuditLogs((prev) => [entry, ...prev.slice(0, 49)]);
     },
-    {
-      id: "win_chat_init",
-      appId: "chatgpt",
-      title: "Senku AI",
-      x: 520,
-      y: 96,
-      width: 620,
-      height: 460,
-      zIndex: 11,
-      minimized: false,
-      maximized: false,
-    },
-  ]);
+    []
+  );
 
-  const logEvent = (category: AuditLogEntry["category"], message: string) => {
-    const entry: AuditLogEntry = {
-      id: `log_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      time: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }),
-      category,
-      message,
-    };
-    setAuditLogs((prev) => [entry, ...prev.slice(0, 49)]);
-  };
-
-  // Hydrate VFS, OS settings, and audit logs
+  // Hydrate VFS, OS settings, and audit logs silently with zero blocking splash
   useEffect(() => {
-    let bootTimer: ReturnType<typeof setTimeout> | undefined;
     const rafId = requestAnimationFrame(() => {
       setVfs(loadVFS());
       try {
@@ -271,13 +397,6 @@ export function SurekaOSDesktop() {
           const merged = { ...DEFAULT_OS_SETTINGS, ...parsed };
           setSettings(merged);
           if (merged.pinLockEnabled) setLocked(true);
-          if (merged.showBootSplash) {
-            setBooting(true);
-            bootTimer = setTimeout(() => setBooting(false), 850);
-          }
-        } else {
-          setBooting(true);
-          bootTimer = setTimeout(() => setBooting(false), 850);
         }
 
         const rawLogs = localStorage.getItem(AUDIT_KEY);
@@ -303,33 +422,37 @@ export function SurekaOSDesktop() {
       }
       setHydrated(true);
     });
-    return () => {
-      cancelAnimationFrame(rafId);
-      if (bootTimer) clearTimeout(bootTimer);
-    };
+    return () => cancelAnimationFrame(rafId);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    saveVFS(vfs);
+    const t = setTimeout(() => saveVFS(vfs), 250);
+    return () => clearTimeout(t);
   }, [vfs, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch {
-      // Ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch {
+        // Ignore
+      }
+    }, 250);
+    return () => clearTimeout(t);
   }, [settings, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;
-    try {
-      localStorage.setItem(AUDIT_KEY, JSON.stringify(auditLogs));
-    } catch {
-      // Ignore
-    }
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(AUDIT_KEY, JSON.stringify(auditLogs));
+      } catch {
+        // Ignore
+      }
+    }, 250);
+    return () => clearTimeout(t);
   }, [auditLogs, hydrated]);
 
   // Live clock
@@ -347,36 +470,45 @@ export function SurekaOSDesktop() {
     return () => clearInterval(id);
   }, []);
 
-  const launchApp = (
-    appId: BuiltinAppId,
-    props?: OSWindow["props"],
-    customTitle?: string
-  ) => {
-    setLauncherOpen(false);
-    setTrayOpen(false);
-    setCtxMenu(null);
-    const meta = APP_CATALOG.find((a) => a.id === appId);
-    const defaultSize = meta?.defaultSize ?? { width: 520, height: 420 };
-    const offset = (windows.length % 6) * 24;
-    const z = nextZ + 1;
-    setNextZ(z);
+  const launchApp = useCallback(
+    (
+      appId: BuiltinAppId,
+      props?: OSWindow["props"],
+      customTitle?: string
+    ) => {
+      setLauncherOpen(false);
+      setTrayOpen(false);
+      setCtxMenu(null);
+      const meta = APP_CATALOG.find((a) => a.id === appId);
+      const defaultSize = meta?.defaultSize ?? { width: 520, height: 420 };
+      const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+      const width = Math.min(defaultSize.width, Math.max(320, vw - 24));
+      const height = Math.min(defaultSize.height, Math.max(240, vh - 120));
+      const z = ++nextZRef.current;
 
-    const newWin: OSWindow = {
-      id: `win_${appId}_${Date.now().toString(36)}`,
-      appId,
-      title: customTitle ?? meta?.name ?? "Custom App",
-      x: 130 + offset,
-      y: 60 + offset,
-      width: defaultSize.width,
-      height: defaultSize.height,
-      zIndex: z,
-      minimized: false,
-      maximized: false,
-      props,
-    };
-
-    setWindows((prev) => [...prev, newWin]);
-  };
+      setWindows((prev) => {
+        const offset = (prev.length % 6) * 24;
+        const x = Math.max(12, Math.min(130 + offset, vw - width - 12));
+        const y = Math.max(44, Math.min(56 + offset, vh - height - 76));
+        const newWin: OSWindow = {
+          id: `win_${appId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          appId,
+          title: customTitle ?? meta?.name ?? "Custom App",
+          x,
+          y,
+          width,
+          height,
+          zIndex: z,
+          minimized: false,
+          maximized: false,
+          props,
+        };
+        return [...prev, newWin];
+      });
+    },
+    []
+  );
 
   // Global keyboard shortcuts (Alt+T Terminal, Alt+C Senku AI, Alt+L Lock)
   useEffect(() => {
@@ -395,49 +527,55 @@ export function SurekaOSDesktop() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [locked, launchApp]);
 
-  const focusWindow = (id: string) => {
-    const z = nextZ + 1;
-    setNextZ(z);
-    setWindows((prev) =>
-      prev.map((w) =>
+  const focusWindow = useCallback((id: string) => {
+    const z = ++nextZRef.current;
+    setWindows((prev) => {
+      const target = prev.find((w) => w.id === id);
+      if (target && !target.minimized && target.zIndex === z - 1) return prev;
+      return prev.map((w) =>
         w.id === id ? { ...w, zIndex: z, minimized: false } : w
-      )
-    );
-  };
+      );
+    });
+  }, []);
 
-  const closeWindow = (id: string) => {
+  const closeWindow = useCallback((id: string) => {
     setWindows((prev) => prev.filter((w) => w.id !== id));
-  };
+  }, []);
 
-  const minimizeWindow = (id: string) => {
+  const minimizeWindow = useCallback((id: string) => {
     setWindows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, minimized: true } : w))
     );
-  };
+  }, []);
 
-  const toggleMaximize = (id: string) => {
-    const z = nextZ + 1;
-    setNextZ(z);
+  const toggleMaximize = useCallback((id: string) => {
+    const z = ++nextZRef.current;
     setWindows((prev) =>
       prev.map((w) =>
         w.id === id ? { ...w, maximized: !w.maximized, zIndex: z } : w
       )
     );
-  };
+  }, []);
 
-  const moveWindow = (id: string, x: number, y: number) => {
+  const moveWindow = useCallback((id: string, x: number, y: number) => {
     setWindows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, x, y } : w))
     );
-  };
+  }, []);
 
-  const resizeWindow = (id: string, width: number, height: number) => {
-    setWindows((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, width, height } : w))
-    );
-  };
+  const resizeWindow = useCallback(
+    (id: string, width: number, height: number) => {
+      setWindows((prev) =>
+        prev.map((w) => (w.id === id ? { ...w, width, height } : w))
+      );
+    },
+    []
+  );
+
+  const handleLockScreen = useCallback(() => setLocked(true), []);
+  const handleResetVFS = useCallback(() => setVfs(createDefaultVFS()), []);
 
   const topWindow = useMemo(() => {
     const visible = windows.filter((w) => !w.minimized);
@@ -514,7 +652,7 @@ export function SurekaOSDesktop() {
 
       {/* Lock Screen */}
       {locked && (
-        <div className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-zinc-950/90 backdrop-blur-2xl text-zinc-100">
+        <div className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-zinc-950/95 text-zinc-100">
           <div
             className="mb-3 flex h-16 w-16 items-center justify-center rounded-full border border-emerald-400/40 bg-zinc-900 shadow-xl"
           >
@@ -563,7 +701,7 @@ export function SurekaOSDesktop() {
       )}
 
       {/* Top Panel */}
-      <header className="fixed left-0 right-0 top-0 z-50 flex h-9 items-center justify-between border-b border-white/10 bg-zinc-950/75 px-3 text-xs text-zinc-200 backdrop-blur-xl">
+      <header className="fixed left-0 right-0 top-0 z-50 flex h-9 items-center justify-between border-b border-white/10 bg-zinc-950/90 px-3 text-xs text-zinc-200">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -647,7 +785,7 @@ export function SurekaOSDesktop() {
       {trayOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="fixed right-3 top-11 z-50 w-72 rounded-2xl border border-white/15 bg-zinc-950/95 p-3 text-xs shadow-2xl backdrop-blur-2xl space-y-2.5"
+          className="fixed right-3 top-11 z-50 w-72 rounded-2xl border border-white/15 bg-zinc-950/98 p-3 text-xs shadow-2xl space-y-2.5"
         >
           <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
             <div className="flex items-center gap-2.5">
@@ -785,7 +923,7 @@ export function SurekaOSDesktop() {
             onClick={() => launchApp(item.id)}
             className="flex w-20 flex-col items-center gap-1 rounded-xl p-1.5 text-center transition hover:bg-white/10 active:scale-95"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-zinc-900/75 text-emerald-400 shadow-lg backdrop-blur-md">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-zinc-900/90 text-emerald-400 shadow-lg">
               {getAppIcon(item.id, "h-5 w-5")}
             </div>
             <span className="text-[11px] font-medium text-zinc-100 drop-shadow">
@@ -806,7 +944,7 @@ export function SurekaOSDesktop() {
               }
               className="flex w-20 flex-col items-center gap-1 rounded-xl p-1.5 text-center transition hover:bg-white/10 active:scale-95"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-950/70 text-sky-300 shadow-lg backdrop-blur-md">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-950/85 text-sky-300 shadow-lg">
                 <AppWindow className="h-5 w-5" />
               </div>
               <span className="w-full truncate text-[11px] font-medium text-zinc-100 drop-shadow">
@@ -822,7 +960,7 @@ export function SurekaOSDesktop() {
         <div
           onClick={(e) => e.stopPropagation()}
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
-          className="fixed z-50 w-48 rounded-xl border border-white/15 bg-zinc-950/95 p-1.5 text-xs shadow-2xl backdrop-blur-xl"
+          className="fixed z-50 w-48 rounded-xl border border-white/15 bg-zinc-950/98 p-1.5 text-xs shadow-2xl"
         >
           <button
             type="button"
@@ -879,7 +1017,7 @@ export function SurekaOSDesktop() {
       {launcherOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="fixed left-3 top-11 z-50 w-96 max-w-[92vw] rounded-2xl border border-white/15 bg-zinc-950/92 p-3 shadow-2xl backdrop-blur-2xl"
+          className="fixed left-3 top-11 z-50 w-96 max-w-[92vw] rounded-2xl border border-white/15 bg-zinc-950/98 p-3 shadow-2xl"
         >
           <div className="mb-2 flex items-center justify-between px-1 text-xs font-semibold text-zinc-400">
             <span>Sureka OS Applications</span>
@@ -945,110 +1083,35 @@ export function SurekaOSDesktop() {
             win={win}
             isFocused={topWindow?.id === win.id}
             icon={getAppIcon(win.appId, "h-3.5 w-3.5")}
-            onFocus={() => focusWindow(win.id)}
-            onClose={() => closeWindow(win.id)}
-            onMinimize={() => minimizeWindow(win.id)}
-            onToggleMaximize={() => toggleMaximize(win.id)}
-            onMove={(x, y) => moveWindow(win.id, x, y)}
-            onResize={(w, h) => resizeWindow(win.id, w, h)}
+            onFocus={focusWindow}
+            onClose={closeWindow}
+            onMinimize={minimizeWindow}
+            onToggleMaximize={toggleMaximize}
+            onMove={moveWindow}
+            onResize={resizeWindow}
           >
-            {win.appId === "terminal" && (
-              <TerminalApp
-                vfs={vfs}
-                setVfs={setVfs}
-                windows={windows}
-                username={settings.username}
-                hostname={settings.hostname}
-                settings={settings}
-                onLaunchApp={launchApp}
-                onCloseSelf={() => closeWindow(win.id)}
-              />
-            )}
-            {win.appId === "files" && (
-              <FileManagerApp
-                vfs={vfs}
-                setVfs={setVfs}
-                onLaunchApp={launchApp}
-              />
-            )}
-            {win.appId === "editor" && (
-              <EditorApp
-                vfs={vfs}
-                setVfs={setVfs}
-                initialPath={win.props?.filePath}
-                onLaunchApp={launchApp}
-              />
-            )}
-            {win.appId === "studio" && (
-              <AppStudioApp
-                vfs={vfs}
-                setVfs={setVfs}
-                onLaunchApp={launchApp}
-              />
-            )}
-            {win.appId === "kali" && <KaliLabApp />}
-            {win.appId === "browser" && (
-              <BrowserApp
-                isOnline={isOnline}
-                initialUrl={win.props?.initialUrl}
-              />
-            )}
-            {win.appId === "notepad" && (
-              <NotepadApp
-                vfs={vfs}
-                setVfs={setVfs}
-                initialPath={win.props?.filePath}
-                onLaunchApp={launchApp}
-              />
-            )}
-            {win.appId === "sheets" && (
-              <SheetsApp vfs={vfs} setVfs={setVfs} />
-            )}
-            {win.appId === "word" && <WriterApp vfs={vfs} setVfs={setVfs} />}
-            {win.appId === "slides" && (
-              <SlidesApp vfs={vfs} setVfs={setVfs} />
-            )}
-            {win.appId === "mail" && (
-              <MailApp userEmail={settings.email} isOnline={isOnline} />
-            )}
-            {win.appId === "chatgpt" && (
-              <ChatGPTApp
-                embedded={true}
-                initialPrompt={win.props?.initialPrompt}
-              />
-            )}
-            {win.appId === "monitor" && (
-              <MonitorApp
-                windows={windows}
-                vfs={vfs}
-                settings={settings}
-                onFocusWindow={focusWindow}
-                onKillWindow={closeWindow}
-              />
-            )}
-            {win.appId === "calculator" && <CalculatorApp />}
-            {win.appId === "settings" && (
-              <SettingsApp
-                settings={settings}
-                setSettings={setSettings}
-                vfs={vfs}
-                setVfs={setVfs}
-                auditLogs={auditLogs}
-                onLogEvent={logEvent}
-                onLockScreen={() => setLocked(true)}
-                onResetVFS={() => setVfs(createDefaultVFS())}
-                initialTab={win.props?.initialSettingsTab}
-              />
-            )}
-            {win.appId === "runner" && (
-              <CustomAppRunner vfs={vfs} appPath={win.props?.customAppPath} />
-            )}
+            <WindowAppBody
+              win={win}
+              vfs={vfs}
+              setVfs={setVfs}
+              windows={windows}
+              settings={settings}
+              setSettings={setSettings}
+              auditLogs={auditLogs}
+              isOnline={isOnline}
+              onLogEvent={logEvent}
+              onLaunchApp={launchApp}
+              onFocusWindow={focusWindow}
+              onCloseWindow={closeWindow}
+              onLockScreen={handleLockScreen}
+              onResetVFS={handleResetVFS}
+            />
           </WindowFrame>
         </div>
       ))}
 
       {/* Bottom Floating Dock */}
-      <div className="fixed bottom-3 left-1/2 z-50 flex max-w-[95vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-2xl border border-white/15 bg-zinc-950/80 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl">
+      <div className="fixed bottom-3 left-1/2 z-50 flex max-w-[95vw] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-2xl border border-white/15 bg-zinc-950/90 px-2.5 py-1.5 shadow-2xl">
         {APP_CATALOG.map((app) => {
           const running = windows.filter((w) => w.appId === app.id);
           return (
